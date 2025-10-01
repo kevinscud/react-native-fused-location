@@ -1,73 +1,96 @@
-import { useEvent } from 'expo';
-import ReactNativeFusedLocation, { ReactNativeFusedLocationView } from 'react-native-fused-location';
-import { Button, SafeAreaView, ScrollView, Text, View } from 'react-native';
+// example/App.js
+import React, { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  Button,
+  Platform,
+  PermissionsAndroid,
+  NativeModules,
+  StyleSheet,
+} from "react-native";
+import { requireNativeModule, EventEmitter } from "expo-modules-core";
+
+const FusedLocation = requireNativeModule("ReactNativeFusedLocation");
+const emitter = new EventEmitter(FusedLocation);
 
 export default function App() {
-  const onChangePayload = useEvent(ReactNativeFusedLocation, 'onChange');
+  const [loc, setLoc] = useState(null);
+  const [sub, setSub] = useState(null);
+
+  useEffect(() => {
+    return () => {
+      // cleanup on unmount
+      if (sub) sub.remove();
+    };
+  }, [sub]);
+
+  const requestPermissions = async () => {
+    if (Platform.OS !== "android") return true;
+    try {
+      const granted = await PermissionsAndroid.requestMultiple([
+        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+        PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
+      ]);
+
+      const fine = granted[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] === PermissionsAndroid.RESULTS.GRANTED;
+      const coarse = granted[PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION] === PermissionsAndroid.RESULTS.GRANTED;
+      if (!fine && !coarse) {
+        alert("Location permission denied");
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn(err);
+      return false;
+    }
+  };
+
+  const start = async () => {
+    const ok = await requestPermissions();
+    if (!ok) return;
+    // subscribe to updates
+    const s = emitter.addListener("onLocationUpdate", (event) => {
+      console.log("JS onLocationUpdate", event);
+      setLoc(event);
+    });
+    setSub(s);
+    // ask native module to start updates
+    FusedLocation.startLocationUpdates();
+  };
+
+  const stop = () => {
+    FusedLocation.stopLocationUpdates();
+    if (sub) {
+      sub.remove();
+      setSub(null);
+    }
+  };
+
+  const getCurrent = async () => {
+    const ok = await requestPermissions();
+    if (!ok) return;
+    try {
+      const current = await FusedLocation.getCurrentLocation();
+      console.log("getCurrentLocation ->", current);
+      setLoc(current);
+    } catch (e) {
+      console.warn("getCurrentLocation error:", e);
+    }
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <ScrollView style={styles.container}>
-        <Text style={styles.header}>Module API Example</Text>
-        <Group name="Constants">
-          <Text>{ReactNativeFusedLocation.PI}</Text>
-        </Group>
-        <Group name="Functions">
-          <Text>{ReactNativeFusedLocation.hello()}</Text>
-        </Group>
-        <Group name="Async functions">
-          <Button
-            title="Set value"
-            onPress={async () => {
-              await ReactNativeFusedLocation.setValueAsync('Hello from JS!');
-            }}
-          />
-        </Group>
-        <Group name="Events">
-          <Text>{onChangePayload?.value}</Text>
-        </Group>
-        <Group name="Views">
-          <ReactNativeFusedLocationView
-            url="https://www.example.com"
-            onLoad={({ nativeEvent: { url } }) => console.log(`Loaded: ${url}`)}
-            style={styles.view}
-          />
-        </Group>
-      </ScrollView>
-    </SafeAreaView>
-  );
-}
-
-function Group(props: { name: string; children: React.ReactNode }) {
-  return (
-    <View style={styles.group}>
-      <Text style={styles.groupHeader}>{props.name}</Text>
-      {props.children}
+    <View style={styles.container}>
+      <Text style={{ marginBottom: 8 }}>Location: {loc ? JSON.stringify(loc) : "—"}</Text>
+      <Button title="Get Current Location" onPress={getCurrent} />
+      <View style={{ height: 8 }} />
+      <Button title="Start Updates" onPress={start} />
+      <View style={{ height: 8 }} />
+      <Button title="Stop Updates" onPress={stop} />
     </View>
   );
 }
 
-const styles = {
-  header: {
-    fontSize: 30,
-    margin: 20,
-  },
-  groupHeader: {
-    fontSize: 20,
-    marginBottom: 20,
-  },
-  group: {
-    margin: 20,
-    backgroundColor: '#fff',
-    borderRadius: 10,
-    padding: 20,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: '#eee',
-  },
-  view: {
-    flex: 1,
-    height: 200,
-  },
-};
+const styles = StyleSheet.create({
+  container: { flex: 1, justifyContent: "center", padding: 20 },
+});
